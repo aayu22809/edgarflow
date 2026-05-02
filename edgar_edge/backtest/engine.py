@@ -12,6 +12,7 @@ from edgar_edge.config import Settings
 from edgar_edge.io import read_parquet, read_parquet_meta
 from edgar_edge.model.train import BUCKETS, train_calibrated_classifier
 from edgar_edge.model.walk_forward import generate_walk_forward_folds
+from edgar_edge.progress import progress_iter, progress_step
 
 
 def compute_trade_return(entry_price: float, exit_price: float, friction_bps: float = 15.0) -> float:
@@ -58,7 +59,9 @@ def _score_walk_forward(table, feature_names: list[str], label_name: str):
     min_dt = pd.to_datetime(scored["as_of_dt"]).min().to_pydatetime()
     max_dt = pd.to_datetime(scored["as_of_dt"]).max().to_pydatetime() + timedelta(days=1)
     folds = generate_walk_forward_folds(start=min_dt, end=max_dt)
-    for fold_idx, fold in enumerate(folds):
+    progress_step(f"Walk-forward scoring across {len(folds)} folds")
+
+    for fold_idx, fold in enumerate(progress_iter(folds, "Walk-forward folds", total=len(folds))):
         train_mask = (scored["as_of_dt"] >= fold.train_start) & (scored["as_of_dt"] < fold.train_end)
         calibration_mask = (scored["as_of_dt"] >= fold.train_end) & (
             scored["as_of_dt"] < fold.calibration_end
@@ -73,6 +76,10 @@ def _score_walk_forward(table, feature_names: list[str], label_name: str):
                 continue
             if train_slice[label_name].nunique() < 2 or calibration_slice[label_name].nunique() < 2:
                 continue
+            progress_step(
+                f"Fold {fold_idx + 1}/{len(folds)} bucket {bucket}: "
+                f"{len(train_slice)} train, {len(calibration_slice)} calibration, {len(test_slice)} test"
+            )
             model, calibrator = train_calibrated_classifier(
                 train_slice[feature_names].fillna(0.0),
                 train_slice[label_name].astype(int),
@@ -140,6 +147,7 @@ def run_v1_backtest(
     if not table_paths:
         raise RuntimeError("No modeling table found. Run `edge ingest` first.")
     table_path = table_paths[-1]
+    progress_step(f"Loading modeling table from {table_path}")
     table = read_parquet(table_path)
     meta = read_parquet_meta(table_path)
     feature_names = meta["feature_list"]
@@ -151,6 +159,8 @@ def run_v1_backtest(
     window_start = datetime.fromisoformat(start).date()
     window_end = datetime.fromisoformat(end).date()
     window = scored[(scored["entry_date"] >= window_start) & (scored["entry_date"] <= window_end)].copy()
+    progress_step(f"Simulating backtest window {start} to {end} across {len(window)} scored rows")
+
     initial_capital = 1_000_000.0
     cash = initial_capital
     open_positions = []
@@ -158,7 +168,7 @@ def run_v1_backtest(
     equity_records = []
 
     trading_days = sorted(set(window["entry_date"].tolist()) | set(window["exit_date_21"].tolist()))
-    for day in trading_days:
+    for day in progress_iter(trading_days, "Backtest days", total=len(trading_days)):
         closing_today = [position for position in open_positions if position["exit_date"] == day]
         for position in closing_today:
             proceeds = position["shares"] * position["exit_price"] * (1 - 0.0015)
@@ -260,4 +270,5 @@ def run_v1_backtest(
         },
     }
     (report_root / "summary.json").write_text(json.dumps(summary, indent=2))
+    progress_step(f"Backtest complete. Wrote report to {report_root}")
     return summary, report_root, len(table)
