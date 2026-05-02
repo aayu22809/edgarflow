@@ -20,6 +20,7 @@ commands = {
     "download": "core/downloader.py",
     "track": "core/tracker.py",
     "analyze": "core/analyzer.py",
+    "edge": "edgar_edge/cli.py",
     
     # Service commands
     "form4": "services/form4_company.py",
@@ -39,6 +40,7 @@ cmd_descriptions = {
     "download": "Manual filing download utility",
     "track": "Main command - Smart tracking with analysis",
     "analyze": "AI-powered filing analysis",
+    "edge": "Form 4 modeling pipeline and scanner",
     "monitor": "Monitor filings for changes",
     "form4": "Insider trading (Form 4) tracker",
     "latest": "Recent insider transactions",
@@ -53,10 +55,12 @@ def print_help():
     print()
     
     print("Core Commands:")
-    for cmd in ["track", "fetch", "download", "analyze", "scan"]:
+    for cmd in ["track", "fetch", "download", "analyze", "scan", "edge"]:
         desc = cmd_descriptions.get(cmd, "")
         if cmd == "track":
             print(f"  python run.py {cmd:<15} <ticker> - {desc} ⭐")
+        elif cmd == "edge":
+            print(f"  python run.py {cmd:<15} <subcmd> - {desc}")
         else:
             print(f"  python run.py {cmd:<15} <ticker> - {desc}")
     
@@ -93,6 +97,7 @@ def print_help():
     print("  python run.py track AAPL         - Track Apple filings")
     print("  python run.py form4 TSLA -hp     - Show Tesla Form 4s (hide planned)")
     print("  python run.py latest 50          - Show 50 recent insider transactions")
+    print("  python run.py edge ingest --start 2024-01-01 --end 2024-01-31")
 
 def handle_model_command(args):
     """Handle model management commands"""
