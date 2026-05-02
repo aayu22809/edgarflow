@@ -9,6 +9,7 @@ from pathlib import Path
 
 from edgar_edge._deps import require
 from edgar_edge.io import read_parquet, read_parquet_meta, resolve_single_path
+from edgar_edge.progress import progress_iter, progress_step
 
 
 BUCKETS = ("micro", "small", "mid", "large")
@@ -98,6 +99,7 @@ def train_from_table(table_path: str | Path, primary_label: str, out_dir: str | 
     pd = require("pandas")
 
     table_path = resolve_single_path(table_path)
+    progress_step(f"Loading modeling table from {table_path}")
     table = read_parquet(table_path)
     meta = read_parquet_meta(table_path)
     feature_names = meta.get("feature_list", [])
@@ -111,23 +113,34 @@ def train_from_table(table_path: str | Path, primary_label: str, out_dir: str | 
     run_dir = Path(out_dir) / run_id
     labels = _support_labels(primary_label)
     created_bundles = 0
-    for bucket in BUCKETS:
+    progress_step(f"Training run {run_id} across {len(BUCKETS)} market-cap buckets and {len(labels)} labels")
+
+    for bucket in progress_iter(BUCKETS, "Training buckets", total=len(BUCKETS)):
         bucket_frame = table[table["market_cap_bucket"] == bucket].copy()
         if bucket_frame.empty:
+            progress_step(f"Skipping bucket {bucket}: no rows")
             continue
         train_frame = bucket_frame[bucket_frame["as_of_dt"] < calibration_cutoff].copy()
         calibration_frame = bucket_frame[bucket_frame["as_of_dt"] >= calibration_cutoff].copy()
         if train_frame.empty or calibration_frame.empty:
+            progress_step(f"Skipping bucket {bucket}: missing train or calibration slice")
             continue
-        for label_name in labels:
+        for label_name in progress_iter(labels, f"Labels for {bucket}", total=len(labels)):
             if label_name not in bucket_frame.columns:
                 continue
             train_slice = train_frame.dropna(subset=[label_name]).copy()
             calibration_slice = calibration_frame.dropna(subset=[label_name]).copy()
             if train_slice.empty or calibration_slice.empty:
+                progress_step(f"Skipping {bucket}/{label_name}: empty slice")
                 continue
             if train_slice[label_name].nunique() < 2 or calibration_slice[label_name].nunique() < 2:
+                progress_step(f"Skipping {bucket}/{label_name}: needs both classes in train and calibration")
                 continue
+
+            progress_step(
+                f"Fitting {bucket}/{label_name} with {len(train_slice)} train rows and "
+                f"{len(calibration_slice)} calibration rows"
+            )
             x_train = train_slice[feature_names].fillna(0.0)
             y_train = train_slice[label_name].astype(int)
             x_calibration = calibration_slice[feature_names].fillna(0.0)
@@ -168,6 +181,7 @@ def train_from_table(table_path: str | Path, primary_label: str, out_dir: str | 
     if created_bundles == 0:
         raise RuntimeError("Training produced no model bundles. Check class balance and bucket coverage.")
     _update_latest_symlink(run_dir, Path(out_dir) / "latest")
+    progress_step(f"Training complete. Wrote {created_bundles} model bundles to {run_dir}")
     return run_dir
 
 

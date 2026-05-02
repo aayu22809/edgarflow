@@ -20,6 +20,7 @@ from edgar_edge.features.market import (
 from edgar_edge.ingest.edgar_form4 import fetch_form4_transactions, filter_modeling_rows
 from edgar_edge.io import write_parquet
 from edgar_edge.model.label import compute_forward_label, next_regular_session_open
+from edgar_edge.progress import progress_iter, progress_step
 
 
 FEATURE_COLUMNS = [
@@ -117,9 +118,10 @@ def _fetch_market_caps(tickers: list[str], settings: Settings) -> dict[str, floa
     cache_path = settings.data_dir / "cache" / "market_caps.json"
     cache = _load_market_cap_cache(cache_path)
     dirty = False
-    for ticker in sorted(set(tickers)):
-        if ticker in cache:
-            continue
+    uncached = [ticker for ticker in sorted(set(tickers)) if ticker not in cache]
+    if uncached:
+        progress_step(f"Fetching market caps for {len(uncached)} uncached tickers")
+    for ticker in progress_iter(uncached, "Market caps", total=len(uncached)) if uncached else []:
         try:
             fast_info = dict(getattr(yf.Ticker(ticker), "fast_info", {}) or {})
             market_cap = fast_info.get("market_cap")
@@ -143,7 +145,9 @@ def _download_price_history(tickers: list[str], start: datetime, end: datetime):
     batch_size = 50
     start_str = (start - timedelta(days=400)).strftime("%Y-%m-%d")
     end_str = (end + timedelta(days=60)).strftime("%Y-%m-%d")
-    for idx in range(0, len(tickers), batch_size):
+    batches = list(range(0, len(tickers), batch_size))
+    progress_step(f"Downloading price history for {len(tickers)} tickers in {len(batches)} batches")
+    for idx in progress_iter(batches, "Price history batches", total=len(batches)):
         batch = tickers[idx : idx + batch_size]
         data = yf.download(
             tickers=batch,
@@ -212,7 +216,8 @@ def _build_modeling_frame(rows: list[dict], price_history_by_ticker, market_caps
         ticker_groups.setdefault(row["ticker"], []).append(row)
 
     modeling_rows = []
-    for row in rows:
+    progress_step(f"Building modeling rows for {len(rows)} candidate transactions")
+    for row in progress_iter(rows, "Modeling rows", total=len(rows)):
         ticker = row["ticker"]
         price_frame = price_history_by_ticker.get(ticker)
         spy_frame = price_history_by_ticker.get("SPY")
@@ -296,7 +301,9 @@ def build_and_persist_modeling_table(
 ):
     pd = require("pandas")
 
+    progress_step("Starting ingest pipeline")
     raw_rows = fetch_form4_transactions(start, end, settings)
+    progress_step("Filtering to qualifying modeling candidates")
     modeling_candidates = _normalize_trade_rows(filter_modeling_rows(raw_rows, settings))
     if not modeling_candidates:
         raise RuntimeError("No qualifying modeling candidates found for the requested window.")
@@ -311,6 +318,7 @@ def build_and_persist_modeling_table(
     frame["as_of_dt"] = pd.to_datetime(frame["as_of_dt"])
     out_base = Path(out_dir) if out_dir else settings.data_dir / "processed"
     out_path = out_base / f"modeling_table_{start}_{end}.parquet"
+    progress_step(f"Writing modeling table to {out_path}")
     write_parquet(
         frame,
         out_path,
@@ -321,4 +329,5 @@ def build_and_persist_modeling_table(
             "label_list": LABEL_COLUMNS,
         },
     )
+    progress_step(f"Ingest complete with {len(frame)} modeling rows")
     return out_path, len(frame)
