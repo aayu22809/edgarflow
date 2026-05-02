@@ -9,6 +9,9 @@ from pathlib import Path
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from edgar_edge.config import Settings
+from edgar_edge.ingest.persist import build_and_persist_modeling_table
+
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="edgar-edge", description="Form 4 signal scanner")
@@ -17,6 +20,7 @@ def build_parser() -> argparse.ArgumentParser:
     ingest_parser = subparsers.add_parser("ingest", help="Fetch Form 4 filings")
     ingest_parser.add_argument("--start", required=True)
     ingest_parser.add_argument("--end", required=True)
+    ingest_parser.add_argument("--out", default="data/processed")
 
     scan_parser = subparsers.add_parser("scan", help="Validate scanner wiring")
     scan_parser.add_argument("--date", default="today")
@@ -29,9 +33,21 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def run_ingest(args) -> int:
+    settings = Settings.from_env(require_sec_user_agent=True)
+    out_path, row_count = build_and_persist_modeling_table(args.start, args.end, settings, out_dir=args.out)
+    frame = __import__("pandas").read_parquet(out_path)
+    print(f"Modeling parquet: {out_path}")
+    print(f"Row count: {row_count}")
+    print(frame.head().to_string(index=False))
+    return 0
+
+
 def main() -> int:
     parser = build_parser()
     args = parser.parse_args()
+    if args.command == "ingest":
+        return run_ingest(args)
     print(f"edgar-edge scaffold ready for command: {args.command}")
     return 0
 
