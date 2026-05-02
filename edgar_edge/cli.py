@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
@@ -10,6 +11,7 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from edgar_edge.config import Settings
+from edgar_edge.backtest.engine import run_v1_backtest
 from edgar_edge.ingest.persist import build_and_persist_modeling_table
 from edgar_edge.model.train import train_from_table
 
@@ -33,7 +35,12 @@ def build_parser() -> argparse.ArgumentParser:
     train_parser.add_argument("--table", default="data/processed/modeling_table_*.parquet")
     train_parser.add_argument("--label", default="label_21_big")
     train_parser.add_argument("--out", default="models")
-    subparsers.add_parser("backtest", help="Backtest pipeline placeholder")
+    backtest_parser = subparsers.add_parser("backtest", help="Run v1 honest backtest")
+    backtest_parser.add_argument("--models", default="models/latest")
+    backtest_parser.add_argument("--start", required=True)
+    backtest_parser.add_argument("--end", required=True)
+    backtest_parser.add_argument("--strategy", default="v1")
+    backtest_parser.add_argument("--out", default=None)
     return parser
 
 
@@ -53,6 +60,16 @@ def run_train(args) -> int:
     return 0
 
 
+def run_backtest(args) -> int:
+    if args.strategy != "v1":
+        raise RuntimeError("Only strategy `v1` is implemented in this revision.")
+    settings = Settings.from_env(require_sec_user_agent=False)
+    summary, report_dir, _ = run_v1_backtest(args.models, args.start, args.end, settings, out_dir=args.out)
+    print(json.dumps(summary, indent=2))
+    print(f"Report dir: {report_dir}")
+    return 0
+
+
 def main() -> int:
     parser = build_parser()
     args = parser.parse_args()
@@ -60,6 +77,8 @@ def main() -> int:
         return run_ingest(args)
     if args.command == "train":
         return run_train(args)
+    if args.command == "backtest":
+        return run_backtest(args)
     print(f"edgar-edge scaffold ready for command: {args.command}")
     return 0
 
