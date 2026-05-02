@@ -14,6 +14,7 @@ from edgar_edge.config import Settings
 from edgar_edge.backtest.engine import run_v1_backtest
 from edgar_edge.ingest.persist import build_and_persist_modeling_table
 from edgar_edge.model.train import train_from_table
+from edgar_edge.scan.daily import run_daily_scan
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -60,6 +61,13 @@ def run_train(args) -> int:
     return 0
 
 
+def run_scan(args) -> int:
+    settings = Settings.from_env(require_sec_user_agent=False)
+    out_path = run_daily_scan(args.date, args.top, args.min_prob, args.out, settings)
+    print(f"Scan output: {out_path}")
+    return 0
+
+
 def run_backtest(args) -> int:
     if args.strategy != "v1":
         raise RuntimeError("Only strategy `v1` is implemented in this revision.")
@@ -75,6 +83,8 @@ def main() -> int:
     args = parser.parse_args()
     if args.command == "ingest":
         return run_ingest(args)
+    if args.command == "scan":
+        return run_scan(args)
     if args.command == "train":
         return run_train(args)
     if args.command == "backtest":
