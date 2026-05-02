@@ -17,7 +17,8 @@ from edgar_edge.features.market import (
     realized_volatility,
     trailing_return,
 )
-from edgar_edge.ingest.edgar_form4 import fetch_form4_transactions, filter_modeling_rows
+from edgar_edge.ingest.bulk_ingest import IngestOptions
+from edgar_edge.ingest.edgar_form4 import fetch_form4_transactions_with_summary, filter_modeling_rows
 from edgar_edge.io import write_parquet
 from edgar_edge.model.label import compute_forward_label, next_regular_session_open
 from edgar_edge.progress import progress_iter, progress_step
@@ -122,6 +123,8 @@ def _fetch_market_caps(tickers: list[str], settings: Settings) -> dict[str, floa
     if uncached:
         progress_step(f"Fetching market caps for {len(uncached)} uncached tickers")
     for ticker in progress_iter(uncached, "Market caps", total=len(uncached)) if uncached else []:
+        if ticker in cache:
+            continue
         try:
             fast_info = dict(getattr(yf.Ticker(ticker), "fast_info", {}) or {})
             market_cap = fast_info.get("market_cap")
@@ -298,11 +301,12 @@ def build_and_persist_modeling_table(
     end: str,
     settings: Settings,
     out_dir: str | Path | None = None,
+    ingest_options: IngestOptions | None = None,
 ):
     pd = require("pandas")
 
     progress_step("Starting ingest pipeline")
-    raw_rows = fetch_form4_transactions(start, end, settings)
+    raw_rows, ingest_summary = fetch_form4_transactions_with_summary(start, end, settings, ingest_options)
     progress_step("Filtering to qualifying modeling candidates")
     modeling_candidates = _normalize_trade_rows(filter_modeling_rows(raw_rows, settings))
     if not modeling_candidates:
@@ -327,6 +331,13 @@ def build_and_persist_modeling_table(
             "as_of_max": frame["as_of_dt"].max().isoformat(),
             "feature_list": FEATURE_COLUMNS,
             "label_list": LABEL_COLUMNS,
+            "ingest_manifest": ingest_summary.get("manifest_path"),
+            "ingest_workers": ingest_summary.get("workers"),
+            "ingest_skipped_filings": ingest_summary.get("filings_skipped"),
+            "ingest_cache_hits": ingest_summary.get("cache_hits"),
+            "ingest_cache_misses": ingest_summary.get("cache_misses"),
+            "ingest_raw_rows": ingest_summary.get("raw_transaction_rows"),
+            "ingest_modeling_candidates": len(modeling_candidates),
         },
     )
     progress_step(f"Ingest complete with {len(frame)} modeling rows")
