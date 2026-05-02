@@ -10,7 +10,7 @@ from pathlib import Path
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from edgar_edge.config import Settings
+from edgar_edge.config import Settings, load_repo_dotenv
 from edgar_edge.backtest.engine import run_v1_backtest
 from edgar_edge.ingest.persist import build_and_persist_modeling_table
 from edgar_edge.model.train import train_from_table
@@ -79,6 +79,7 @@ def run_backtest(args) -> int:
 
 
 def main() -> int:
+    load_repo_dotenv()
     parser = build_parser()
     args = parser.parse_args()
     if args.command == "ingest":
