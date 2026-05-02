@@ -7,10 +7,10 @@ Usage: python run.py <command> <args>
 import sys
 import subprocess
 from pathlib import Path
-from dotenv import load_dotenv
+from edgar_edge.config import load_repo_dotenv
 
 # Load environment variables
-load_dotenv()
+load_repo_dotenv()
 
 # Command mapping to module paths
 commands = {
