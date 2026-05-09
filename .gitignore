@@ -5,9 +5,7 @@ config.json
 
 # Cache files
 *.cache
-cache/
-.mypy_cache/
-__pycache__/
+company_tickers_cache.json
 
 # State files
 filing_state.json
@@ -17,7 +15,6 @@ analysis_results/
 
 # Downloaded filings
 sec_filings/
-
 
 # IDE files
 .vscode/
@@ -29,22 +26,18 @@ sec_filings/
 .DS_Store
 Thumbs.db
 
-# Python files
-__pycache__/
-*.pyc
-*.pyo
-*.pyd
-.Python
+# Go build artifacts
+*.exe
+*.dll
 *.so
-.coverage
-.pytest_cache/
+*.dylib
+sec-tracker
 
-# Virtual environments
-venv/
-env/
-ENV/
-.venv/
-.env/
-.env.example
-activate/
-path/
+# Test binary, built with `go test -c`
+*.test
+
+# Output of the go coverage tool
+*.out
+
+# Dependency directories (remove when using Go modules)
+vendor/
