@@ -13,9 +13,19 @@ def repo_root() -> Path:
     return Path(__file__).resolve().parent.parent
 
 
+def apply_edgar_rate_limit_default() -> None:
+    """
+    SEC fair-access guideline is ≤10 HTTP requests/sec per IP across all scripts.
+    The `edgar` package reads EDGAR_RATE_LIMIT_PER_SEC when edgar.httpclient is
+    imported (defaults to 9 in upstream), which is easy to exceed with other traffic.
+    """
+    os.environ.setdefault("EDGAR_RATE_LIMIT_PER_SEC", "4")
+
+
 def load_repo_dotenv() -> Path:
     env_path = repo_root() / ".env"
     load_dotenv(dotenv_path=env_path, override=False)
+    apply_edgar_rate_limit_default()
     return env_path
 
 

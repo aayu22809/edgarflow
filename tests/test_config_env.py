@@ -1,8 +1,25 @@
+import os
 from pathlib import Path
 
 import pytest
 
-from edgar_edge.config import Settings, load_repo_dotenv, repo_root
+from edgar_edge.config import (
+    Settings,
+    apply_edgar_rate_limit_default,
+    load_repo_dotenv,
+    repo_root,
+)
+
+
+def test_apply_edgar_rate_limit_default_only_if_unset(monkeypatch):
+    monkeypatch.delenv("EDGAR_RATE_LIMIT_PER_SEC", raising=False)
+    apply_edgar_rate_limit_default()
+    assert os.environ.get("EDGAR_RATE_LIMIT_PER_SEC") == "4"
+    apply_edgar_rate_limit_default()
+    assert os.environ.get("EDGAR_RATE_LIMIT_PER_SEC") == "4"
+    monkeypatch.setenv("EDGAR_RATE_LIMIT_PER_SEC", "6")
+    apply_edgar_rate_limit_default()
+    assert os.environ.get("EDGAR_RATE_LIMIT_PER_SEC") == "6"
 
 
 def test_repo_root_points_to_workspace_root():

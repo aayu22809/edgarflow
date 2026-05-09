@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -12,7 +13,7 @@ from typing import Any
 import httpx
 
 from edgar_edge._deps import require
-from edgar_edge.config import Settings
+from edgar_edge.config import Settings, apply_edgar_rate_limit_default
 from edgar_edge.ingest.download_form4 import download_ownership_xml
 from edgar_edge.ingest.form4_xml import extract_transactions_from_xml
 from edgar_edge.ingest.manifest_db import IngestManifest
@@ -23,7 +24,7 @@ from edgar_edge.progress import format_duration, live_status, progress_step
 
 @dataclass
 class IngestOptions:
-    workers: int = 16
+    workers: int = 8
     resume: bool = True
     manifest_path: Path | None = None
     xml_cache_dir: Path | None = None
@@ -151,10 +152,11 @@ def run_bulk_form4_ingest(
 ) -> tuple[list[dict], dict[str, Any]]:
     """Returns raw transaction dict rows plus an ingest-wide summary dictionary."""
     options = options or IngestOptions()
+    apply_edgar_rate_limit_default()
     settings.ensure_dirs()
     manifest_path = Path(
         options.manifest_path
-        or (settings.data_dir / "cache" / "ingest" / "manifest.sqlite")
+        or (settings.data_dir / "cache" / "ingest" / f"{start}_{end}" / "manifest.sqlite")
     )
     xml_cache_dir = Path(
         options.xml_cache_dir or (settings.data_dir / "cache" / "form4_xml")
@@ -172,6 +174,11 @@ def run_bulk_form4_ingest(
         counters.windows_total = len(windows)
 
         progress_step(f"Discovering filings: {options.window} windows={len(windows)}")
+        rl = os.environ.get("EDGAR_RATE_LIMIT_PER_SEC", "?")
+        progress_step(
+            f"edgartools throttle: EDGAR_RATE_LIMIT_PER_SEC={rl} req/s "
+            f"(raise if you combine other SEC scripts on the same IP)"
+        )
         edgar = require("edgar")
         edgar.set_identity(settings.sec_user_agent)
 
