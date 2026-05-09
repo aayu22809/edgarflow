@@ -25,7 +25,13 @@ def build_parser() -> argparse.ArgumentParser:
     ingest_parser = subparsers.add_parser("ingest", help="Fetch Form 4 filings")
     ingest_parser.add_argument("--start", required=True)
     ingest_parser.add_argument("--end", required=True)
-    ingest_parser.add_argument("--workers", type=int, default=16)
+    ingest_parser.add_argument("--out", default="data/processed")
+    ingest_parser.add_argument(
+        "--workers",
+        type=int,
+        default=8,
+        help="Concurrent filing workers (default 8 — SEC Archive often returns 429 if too high)",
+    )
     ingest_parser.add_argument("--resume", action=argparse.BooleanOptionalAction, default=True)
     ingest_parser.add_argument("--manifest", default=None, help="SQLite manifest path (default: data/cache/ingest/manifest.sqlite)")
     ingest_parser.add_argument(
@@ -87,9 +93,10 @@ def run_ingest(args) -> int:
 
 
 def run_scan(args) -> int:
-    settings = Settings.from_env(require_sec_user_agent=False)
+    settings = Settings.from_env(require_sec_user_agent=True)
     out_path = run_daily_scan(args.date, args.top, args.min_prob, args.out, settings)
     print(f"Scan output: {out_path}")
+    print(f"Markdown summary: {Path(out_path).with_suffix('.md')}")
     return 0
 
 

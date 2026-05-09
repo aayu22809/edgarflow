@@ -91,3 +91,22 @@ def test_one_download_failure_does_not_abort_batch(patch_edgar, tmp_path, monkey
     assert summary["filings_skipped"] >= 1
     assert summary["filings_parsed"] >= 1
     assert len(rows) >= 1
+
+
+def test_default_manifest_is_range_scoped(patch_edgar, tmp_path, monkeypatch):
+    patch_edgar.get_filings.return_value = [_DummyFiling(300, "0000000007-24-000077", "2024-01-10")]
+
+    def _fake_download(client, *, sec_user_agent, cik, accession_no):
+        return MINIMAL_PURCHASE
+
+    monkeypatch.setattr(bi, "download_ownership_xml", _fake_download)
+
+    settings = Settings(sec_user_agent="Dev dev@example.com", data_dir=tmp_path / "data")
+    rows_a, summary_a = run_bulk_form4_ingest("2024-01-01", "2024-01-07", settings)
+    rows_b, summary_b = run_bulk_form4_ingest("2024-01-01", "2024-01-31", settings)
+
+    assert rows_a
+    assert rows_b
+    assert summary_a["manifest_path"] != summary_b["manifest_path"]
+    assert "2024-01-01_2024-01-07" in summary_a["manifest_path"]
+    assert "2024-01-01_2024-01-31" in summary_b["manifest_path"]

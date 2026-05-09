@@ -29,9 +29,9 @@ python run.py edge scan --date today --top 5 --min-prob 0.35 --out out/today.jso
 Current state:
 
 - `ingest` builds the canonical modeling table parquet and writes a schema sidecar with build metadata.
-- `train` fits calibrated XGBoost bucket models for `label_21_big` plus the supporting scan labels and updates `models/latest`.
-- `backtest` runs the v1 honest walk-forward simulation and writes `summary.json`, `trades.parquet`, and `equity_curve.png`.
-- `scan` now fails loud if no trained models exist, then scores the latest daily candidate set with real model bundles.
+- `train` fits calibrated XGBoost bucket models for `label_21_big` plus the supporting scan labels, updates `models/latest`, and writes walk-forward OOF artifacts under `reports/walkforward/<run_id>/`.
+- `backtest` consumes persisted walk-forward predictions from a trained run and writes `summary.json`, `trades.parquet`, `equity_curve.parquet`, `equity_curve.png`, and `markdown_summary.md`.
+- `scan` now fails loud if no trained models exist, then ingests fresh Form 4 filings for the requested date, builds same-day features, and writes both JSON and Markdown outputs.
 - Part B / v2 concentrated is not implemented in this revision.
 
 ## Reference Repos Pulled Into This Workspace
@@ -57,13 +57,13 @@ pip install -r requirements.txt
 cp .env.example .env
 ```
 
-Required environment for `ingest`:
+Required environment for SEC-backed commands:
 
 ```bash
 SEC_USER_AGENT="Your Name your@email.com"
 ```
 
-`SEC_USER_AGENT` must be a real contact string accepted by SEC Edgar. `train`, `backtest`, and `scan` do not require it, but `ingest` does.
+`SEC_USER_AGENT` must be a real contact string accepted by SEC Edgar. `ingest` and `scan` require it because both fetch SEC data. `train` and `backtest` run from persisted artifacts.
 
 ## Tests
 

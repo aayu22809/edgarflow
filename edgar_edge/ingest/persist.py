@@ -82,13 +82,14 @@ def _safe_role_flag(title: str | None, keywords: tuple[str, ...]) -> bool:
 
 def _normalize_trade_rows(rows: list[dict]) -> list[dict]:
     normalized = []
-    for row in rows:
+    for idx, row in enumerate(rows):
         filed_at = _to_datetime(row["filed_at"])
         transaction_date = _to_datetime(row["transaction_date"])
         title = row.get("officer_title")
         normalized.append(
             {
                 **row,
+                "row_id": row.get("row_id") or f"{row['accession_no']}:{idx}",
                 "filed_at_dt": filed_at,
                 "transaction_date_dt": transaction_date,
                 "as_of_dt": filed_at,
@@ -256,6 +257,10 @@ def _build_modeling_frame(rows: list[dict], price_history_by_ticker, market_caps
             **row,
             **cluster,
             "entry_open": _lookup_entry_and_exit(price_frame, row["entry_date"], 1)[0][0],
+            "exit_close_1": _lookup_entry_and_exit(price_frame, row["entry_date"], 1)[0][1],
+            "exit_date_1": price_label_data[1][1].isoformat(),
+            "exit_close_5": _lookup_entry_and_exit(price_frame, row["entry_date"], 5)[0][1],
+            "exit_date_5": price_label_data[5][1].isoformat(),
             "exit_close_21": _lookup_entry_and_exit(price_frame, row["entry_date"], 21)[0][1],
             "exit_date_21": price_label_data[21][1].isoformat(),
             "entry_dollar_volume": float(
@@ -296,6 +301,62 @@ def _build_modeling_frame(rows: list[dict], price_history_by_ticker, market_caps
     return frame
 
 
+def build_modeling_frame_from_raw_rows(
+    rows: list[dict],
+    start: str,
+    end: str,
+    settings: Settings,
+) -> tuple[object, dict]:
+    pd = require("pandas")
+
+    modeling_candidates = _normalize_trade_rows(filter_modeling_rows(rows, settings))
+    if not modeling_candidates:
+        return pd.DataFrame(), {
+            "feature_list": FEATURE_COLUMNS,
+            "label_list": LABEL_COLUMNS,
+            "modeling_candidates": 0,
+        }
+
+    tickers = sorted({row["ticker"] for row in modeling_candidates if row.get("ticker")})
+    price_history_by_ticker = _download_price_history(["SPY", *tickers], _to_datetime(start), _to_datetime(end))
+    market_caps = _fetch_market_caps(tickers, settings)
+    frame = _build_modeling_frame(modeling_candidates, price_history_by_ticker, market_caps)
+    metadata = {
+        "feature_list": FEATURE_COLUMNS,
+        "label_list": LABEL_COLUMNS,
+        "modeling_candidates": len(modeling_candidates),
+        "source_date_range": [start, end],
+    }
+    if not frame.empty:
+        frame["as_of_dt"] = pd.to_datetime(frame["as_of_dt"])
+        metadata["as_of_min"] = frame["as_of_dt"].min().isoformat()
+        metadata["as_of_max"] = frame["as_of_dt"].max().isoformat()
+    return frame, metadata
+
+
+def build_modeling_frame_for_window(
+    start: str,
+    end: str,
+    settings: Settings,
+    ingest_options: IngestOptions | None = None,
+):
+    progress_step("Starting ingest pipeline")
+    raw_rows, ingest_summary = fetch_form4_transactions_with_summary(start, end, settings, ingest_options)
+    progress_step("Filtering to qualifying modeling candidates")
+    frame, metadata = build_modeling_frame_from_raw_rows(raw_rows, start, end, settings)
+    metadata.update(
+        {
+            "ingest_manifest": ingest_summary.get("manifest_path"),
+            "ingest_workers": ingest_summary.get("workers"),
+            "ingest_skipped_filings": ingest_summary.get("filings_skipped"),
+            "ingest_cache_hits": ingest_summary.get("cache_hits"),
+            "ingest_cache_misses": ingest_summary.get("cache_misses"),
+            "ingest_raw_rows": ingest_summary.get("raw_transaction_rows"),
+        }
+    )
+    return frame, metadata, ingest_summary
+
+
 def build_and_persist_modeling_table(
     start: str,
     end: str,
@@ -303,23 +364,9 @@ def build_and_persist_modeling_table(
     out_dir: str | Path | None = None,
     ingest_options: IngestOptions | None = None,
 ):
-    pd = require("pandas")
-
-    progress_step("Starting ingest pipeline")
-    raw_rows, ingest_summary = fetch_form4_transactions_with_summary(start, end, settings, ingest_options)
-    progress_step("Filtering to qualifying modeling candidates")
-    modeling_candidates = _normalize_trade_rows(filter_modeling_rows(raw_rows, settings))
-    if not modeling_candidates:
-        raise RuntimeError("No qualifying modeling candidates found for the requested window.")
-
-    tickers = sorted({row["ticker"] for row in modeling_candidates if row.get("ticker")})
-    price_history_by_ticker = _download_price_history(["SPY", *tickers], _to_datetime(start), _to_datetime(end))
-    market_caps = _fetch_market_caps(tickers, settings)
-    frame = _build_modeling_frame(modeling_candidates, price_history_by_ticker, market_caps)
+    frame, metadata, _ = build_modeling_frame_for_window(start, end, settings, ingest_options)
     if frame.empty:
-        raise RuntimeError("Modeling table build produced 0 rows after price-history alignment.")
-
-    frame["as_of_dt"] = pd.to_datetime(frame["as_of_dt"])
+        raise RuntimeError("No qualifying modeling candidates found for the requested window.")
     out_base = Path(out_dir) if out_dir else settings.data_dir / "processed"
     out_path = out_base / f"modeling_table_{start}_{end}.parquet"
     progress_step(f"Writing modeling table to {out_path}")
@@ -327,18 +374,7 @@ def build_and_persist_modeling_table(
         frame,
         out_path,
         schema_version="v1",
-        metadata={
-            "as_of_max": frame["as_of_dt"].max().isoformat(),
-            "feature_list": FEATURE_COLUMNS,
-            "label_list": LABEL_COLUMNS,
-            "ingest_manifest": ingest_summary.get("manifest_path"),
-            "ingest_workers": ingest_summary.get("workers"),
-            "ingest_skipped_filings": ingest_summary.get("filings_skipped"),
-            "ingest_cache_hits": ingest_summary.get("cache_hits"),
-            "ingest_cache_misses": ingest_summary.get("cache_misses"),
-            "ingest_raw_rows": ingest_summary.get("raw_transaction_rows"),
-            "ingest_modeling_candidates": len(modeling_candidates),
-        },
+        metadata=metadata,
     )
     progress_step(f"Ingest complete with {len(frame)} modeling rows")
     return out_path, len(frame)
