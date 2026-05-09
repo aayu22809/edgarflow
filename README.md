@@ -1,12 +1,12 @@
 ### SEC Filing Tracker
 
-A modular Python service for monitoring, downloading, and AI‑analyzing SEC filings (10‑K, 10‑Q, 8‑K, Form 4).
+A modular Go service for monitoring, downloading, and AI‑analyzing SEC filings (10‑K, 10‑Q, 8‑K, Form 4).
 
 ## Quick Start
 
 ```bash
-# Install
-pip install -r requirements.txt
+# Build
+make build
 
 # Configure
 cat << 'EOF' > .env
@@ -16,65 +16,51 @@ OPENROUTER_MODEL=deepseek/deepseek-chat-v3.1:free
 EOF
 
 # Run
-python run.py track AAPL           # Track company filings
-python run.py form4 NVDA -r 20     # Insider trading
-python run.py latest 50            # Market-wide activity
-python run.py                      # Show all commands
+./sec-tracker track AAPL           # Track company filings
+./sec-tracker form4 NVDA -r 20     # Insider trading
+./sec-tracker form4 --latest 50    # Market-wide activity
+./sec-tracker --help               # Show all commands
 ```
 
 ## Commands
 
-| Command   | Module                      | Description                                 |
-|-----------|-----------------------------|---------------------------------------------|
-| `track`   | `core/tracker.py`           | **Main** - Fetch, download, analyze filings |
-| `form4`   | `services/form4_company.py` | Company-specific insider trading            |
-| `latest`  | `services/form4_market.py`  | Market-wide insider scanner                 |
-| `analyze` | `core/analyzer.py`          | AI-powered filing analysis                  |
-| `scan`    | `utils/cik.py`              | Ticker → CIK lookup                         |
-| `monitor` | `services/monitor.py`       | System status dashboard                     |
-| `model`   | (built-in)                  | AI model management                         |
+| Command   | Description                                  |
+|-----------|----------------------------------------------|
+| `track`   | **Main** - Fetch, download, analyze filings  |
+| `form4`   | Insider trading (company or market-wide)     |
+| `analyze` | AI-powered filing analysis                   |
+| `model`   | AI model management                          |
+| `health`  | System status check                          |
 
 ## Repo Layout
 
 ```
 SEC-Tracker/
-├── core/       # Tracker, scraper, downloader, analyzer
-├── services/   # Form 4 company + market, monitor
-├── utils/      # Config, API keys, CIK, shared utilities
-├── scripts/    # Cache refresh scripts
-└── run.py      # CLI entry point
+├── cmd/           # CLI command definitions
+├── internal/
+│   ├── conf/      # Configuration, env, throttling
+│   ├── edgar/     # SEC EDGAR API client
+│   ├── insider/   # Form 4 parsing and market scanning
+│   ├── intel/     # OpenRouter AI analysis engine
+│   ├── pipeline/  # Download and analysis orchestration
+│   ├── registry/  # Ticker/CIK lookup
+│   └── storage/   # Local file state management
+├── main.go        # Entry point
+└── Makefile       # Build automation
 ```
 
-## Architecture (High-Level)
+## Build
 
-```mermaid
-flowchart TB
-    run["run.py (CLI Router)"] --> tracker["core/tracker.py"]
-    run --> form4_company["services/form4_company.py"]
-    run --> form4_market["services/form4_market.py"]
-    run --> monitor["services/monitor.py"]
-    run --> analyzer["core/analyzer.py"]
-
-    tracker --> scraper["core/scraper.py"]
-    tracker --> downloader["core/downloader.py"]
-    tracker --> analyzer
-
-    scraper --> sec["SEC EDGAR API"]
-    downloader --> sec
-    form4_company --> sec
-    form4_market --> sec
-
-    analyzer --> openrouter["OpenRouter AI"]
-
-    tracker --> cache["cache/"]
-    downloader --> filings["sec_filings/"]
-    analyzer --> analysis["analysis_results/"]
+```bash
+make build    # Build the binary
+make test     # Run tests
+make clean    # Remove binary
 ```
 
 ## Documentation
 
 - **[FLOW.md](FLOW.md)** - System flow diagram (quick visual)
-- **[WALKTHROUGH.md](WALKTHROUGH.md)** - Integration guide, API specs, Docker notes
+- **[WALKTHROUGH.md](WALKTHROUGH.md)** - Integration guide, API specs
 
 ## License
 
